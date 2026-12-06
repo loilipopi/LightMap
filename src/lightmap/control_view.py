@@ -1,3 +1,4 @@
+import os
 import tkinter as tk
 from dataclasses import replace
 from pathlib import Path
@@ -34,7 +35,6 @@ class ControlView:
         on_smoothing_times_change: Callable[[SmoothingTimes], None] | None = None,
         on_layout_change: Callable[[OverlayLayout], None] | None = None,
         preferences: AppPreferences | None = None,
-        on_preview_toggle: Callable[[bool], None] | None = None,
         on_audio_change: Callable[[AudioTuning], None] | None = None,
         on_idle_check: Callable[[], None] | None = None,
     ) -> None:
@@ -86,7 +86,7 @@ class ControlView:
         if palettes and current_palette is not None and on_palette_change is not None:
             self._build_palette_controls(content, palettes, current_palette, on_palette_change)
         if on_layout_change is not None:
-            self._build_layout_controls(content, prefs, on_layout_change, on_preview_toggle)
+            self._build_layout_controls(content, prefs, on_layout_change)
         if any(callback is not None for callback in (
             on_audio_change, on_smoothing_toggle, on_smoothing_times_change
         )):
@@ -107,10 +107,27 @@ class ControlView:
         panel.grid(row=1, column=0, sticky="ew", pady=(12, 0))
         panel.columnconfigure(0, weight=1)
         choices = dict(palettes)
-        active = next((name for name, path in choices.items() if path == current), None)
-        if active is None:
-            active = f"Custom: {current.name}"
-            choices[active] = current
+
+        def same_path(left: Path, right: Path) -> bool:
+            try:
+                return os.path.normcase(str(left.resolve())) == os.path.normcase(str(right.resolve()))
+            except OSError:
+                return left == right
+
+        def label_for(path: Path) -> str:
+            existing = next((name for name, saved in choices.items() if same_path(saved, path)), None)
+            if existing is not None:
+                return existing
+            base = f"Custom: {path.name}"
+            if base not in choices:
+                return base
+            index = 2
+            while f"{base} ({index})" in choices:
+                index += 1
+            return f"{base} ({index})"
+
+        active = label_for(current)
+        choices.setdefault(active, current)
         self._palette = tk.StringVar(master=self._root, value=active)
         self._palette_picker = ttk.Combobox(
             panel, state="readonly", values=tuple(choices), textvariable=self._palette, width=23
@@ -139,7 +156,7 @@ class ControlView:
             )
             if filename:
                 path = Path(filename)
-                select(f"Custom: {path.name}", path)
+                select(label_for(path), path)
 
         def choose_palette(event) -> None:
             name = self._palette.get()
@@ -149,11 +166,13 @@ class ControlView:
         self._import_button = ttk.Button(panel, text="Import image…", command=import_image)
         self._import_button.grid(row=0, column=1)
 
-    def _build_layout_controls(self, content, prefs, on_layout_change, on_preview_toggle) -> None:
+    def _build_layout_controls(self, content, prefs, on_layout_change) -> None:
         panel = ttk.LabelFrame(content, text="Overlay appearance", padding=12)
         panel.grid(row=2, column=0, sticky="ew", pady=(12, 0))
         ttk.Label(panel, text="Shape").grid(row=0, column=0, sticky="w")
-        layout = prefs.layout
+        layout = prefs.layout.with_effective_opacity(
+            self._root.winfo_screenwidth(), self._root.winfo_screenheight()
+        )
         self._shape = tk.StringVar(master=self._root, value=layout.shape.title())
         self._shape_picker = ttk.Combobox(
             panel, textvariable=self._shape, values=[shape.title() for shape in SHAPES],
@@ -218,17 +237,26 @@ class ControlView:
 
         def commit_layout(layout: OverlayLayout) -> None:
             nonlocal applied_layout
+            effective = layout.with_effective_opacity(
+                self._placement._screen_width, self._placement._screen_height
+            )
             try:
-                on_layout_change(layout)
+                on_layout_change(effective)
             except ValueError as exc:
                 self._settings_error.set(str(exc))
                 return
-            applied_layout = layout
-            self._edge.set(layout.edge.title())
-            self._x_percent.set(str(layout.x_percent))
-            self._y_percent.set(str(layout.y_percent))
-            self._placement.show_layout(layout)
-            self._settings_error.set("")
+            applied_layout = effective
+            self._edge.set(effective.edge.title())
+            self._x_percent.set(str(effective.x_percent))
+            self._y_percent.set(str(effective.y_percent))
+            self._opacity.set(str(effective.opacity))
+            self._placement.show_layout(effective)
+            if effective.opacity != layout.opacity:
+                self._settings_error.set(
+                    "Opacity was limited to 70% because the overlay covers more than 70% of the screen."
+                )
+            else:
+                self._settings_error.set("")
 
         def switch_fields(event=None) -> None:
             shape = self._shape.get().lower()
@@ -261,13 +289,6 @@ class ControlView:
 
         self._layout_button = ttk.Button(panel, text="Apply layout", command=apply)
         self._layout_button.grid(row=4, column=0, sticky="w")
-        if on_preview_toggle is not None:
-            preview_enabled = tk.BooleanVar(master=self._root, value=False)
-            self._preview_button = ttk.Checkbutton(
-                panel, text="Preview on desktop", variable=preview_enabled,
-                command=lambda: on_preview_toggle(preview_enabled.get()),
-            )
-            self._preview_button.grid(row=4, column=1, sticky="w", padx=(12, 0))
         self._placement.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(8, 3))
         ttk.Label(panel, text="Drag to place. Bars snap to an edge.").grid(
             row=6, column=0, columnspan=2, sticky="w"
@@ -326,13 +347,20 @@ class ControlView:
         self._meter.bind("<Configure>", lambda event: self._draw_meter())
 
         self._floor = tk.DoubleVar(master=self._root, value=tuning.floor_db)
-        floor_text = tk.StringVar(master=self._root, value=f"{tuning.floor_db} dB")
+        self._floor_text = tk.StringVar(master=self._root, value=f"{tuning.floor_db} dB")
         ttk.Label(panel, text="Noise floor").grid(row=2, column=0, sticky="w")
-        ttk.Label(panel, textvariable=floor_text).grid(row=2, column=1, sticky="e")
-        ttk.Scale(
+        ttk.Label(panel, textvariable=self._floor_text).grid(row=2, column=1, sticky="e")
+
+        def update_floor(*_args) -> None:
+            self._floor_text.set(f"{round(self._floor.get())} dB")
+            if not self._closed:
+                self._draw_meter()
+
+        self._floor.trace_add("write", update_floor)
+        self._floor_scale = ttk.Scale(
             panel, from_=MIN_FLOOR_DB, to=MAX_FLOOR_DB, variable=self._floor,
-            command=lambda value: floor_text.set(f"{round(float(value))} dB"),
-        ).grid(row=3, column=0, columnspan=2, sticky="ew", pady=(4, 2))
+        )
+        self._floor_scale.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(4, 2))
         ttk.Label(panel, text="Lower the floor to pick up quieter sounds.", wraplength=215).grid(
             row=4, column=0, columnspan=2, sticky="w", pady=(0, 10)
         )
@@ -387,13 +415,13 @@ class ControlView:
 
     def _draw_meter(self) -> None:
         width, height = self._meter.winfo_width(), self._meter.winfo_height()
-        level, floor = self._meter_level, self._applied_tuning.floor_db
+        level, floor = self._meter_level, round(self._floor.get())
         self._meter.delete("all")
         self._meter.create_rectangle(0, 0, width, height, fill="#202832", outline="")
         if level is not None:
             fill = width * min(max((level - MIN_FLOOR_DB) / -MIN_FLOOR_DB, 0), 1)
             self._meter.create_rectangle(0, 0, fill, height, fill="#72cce4", outline="")
-        marker = width * (floor - MIN_FLOOR_DB) / -MIN_FLOOR_DB
+        marker = width * min(max((floor - MIN_FLOOR_DB) / -MIN_FLOOR_DB, 0), 1)
         self._meter.create_line(max(1, marker), 0, max(1, marker), height, fill="#ffbc6c", width=2)
         self._meter_text.set(
             "No signal" if level is None else f"{level:.0f} dB" + (" · below floor" if level < floor else "")

@@ -14,8 +14,14 @@ from .preferences import load_preferences, preferences_path, save_preferences
 
 BUNDLED_MAPS = Path(__file__).resolve().parents[1] / "map"
 PALETTES = {
-    name.title(): BUNDLED_MAPS / f"{name}.png"
-    for name in ("spectrum", "ember", "ocean", "rainbow", "octaves")
+    "Spectrum": BUNDLED_MAPS / "spectrum.png",
+    "Ember": BUNDLED_MAPS / "ember.png",
+    "Ocean": BUNDLED_MAPS / "ocean.png",
+    "Rainbow": BUNDLED_MAPS / "rainbow.png",
+    "Octaves": BUNDLED_MAPS / "octaves.png",
+    "Octaves White": BUNDLED_MAPS / "octaves_white.png",
+    "Octaves Low": BUNDLED_MAPS / "octaves_low.png",
+    "Octaves Mid": BUNDLED_MAPS / "octaves_mid.png",
 }
 LIVE_WINDOW_SIZE = 2048
 LIVE_HOP_SIZE = 256
@@ -23,7 +29,10 @@ LIVE_HOP_SIZE = 256
 
 def _palette_path(value: str) -> Path:
     path = Path(value)
-    return path.resolve() if path.is_file() else PALETTES.get(value.title(), path)
+    if path.is_file():
+        return path.resolve()
+    key = value.replace("_", " ").replace("-", " ").title()
+    return PALETTES.get(key, path)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -32,7 +41,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--map",
         metavar="NAME_OR_PATH",
-        help="override the saved palette with spectrum, ember, ocean, rainbow, octaves, or an image file",
+        help="override the saved palette with spectrum, ember, ocean, rainbow, octaves, octaves_white, octaves_low, octaves_mid, or an image file",
     )
     args = parser.parse_args(argv)
     settings_file = preferences_path()
@@ -99,7 +108,6 @@ def main(argv: list[str] | None = None) -> int:
             on_smoothing_times_change=save_change("smoothing_times", controller.set_smoothing_times),
             on_layout_change=save_change("layout", controller.set_overlay_layout),
             preferences=prefs,
-            on_preview_toggle=controller.set_overlay_preview,
             on_audio_change=save_change("audio", controller.set_audio_tuning),
             on_idle_check=controller.refresh_idle,
         )

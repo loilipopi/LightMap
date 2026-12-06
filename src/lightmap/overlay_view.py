@@ -237,7 +237,9 @@ class OverlayView:
 
     @staticmethod
     def _apply_layout(root: tk.Tk, layout: OverlayLayout) -> None:
-        geometry = layout.geometry(root.winfo_screenwidth(), root.winfo_screenheight())
+        screen_width, screen_height = root.winfo_screenwidth(), root.winfo_screenheight()
+        layout = layout.with_effective_opacity(screen_width, screen_height)
+        geometry = layout.geometry(screen_width, screen_height)
         width, height, x, y = geometry.bounds
         root.geometry(f"{width}x{height}+{x}+{y}")
         if sys.platform != "win32":

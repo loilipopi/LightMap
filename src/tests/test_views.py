@@ -10,7 +10,7 @@ import pytest
 from lightmap import control_view
 from lightmap.control_view import ControlView
 from lightmap.overlay_layout import OverlayLayout
-from lightmap.preferences import AppPreferences, AudioTuning, SmoothingTimes
+from lightmap.preferences import MIN_FLOOR_DB, AppPreferences, AudioTuning, SmoothingTimes
 
 
 # --------------------------------------------------------------- ControlView
@@ -141,8 +141,54 @@ def test_settings_controls_change_palette_smoothing_and_layout(tmp_path, monkeyp
         view.close()
 
 
+def test_importing_two_custom_maps_with_same_filename_keeps_both_selectable(tmp_path, monkeypatch):
+    calls = []
+    spectrum = tmp_path / "spectrum.png"
+    first_dir = tmp_path / "first"
+    second_dir = tmp_path / "second"
+    first_dir.mkdir()
+    second_dir.mkdir()
+    first_map = first_dir / "custom.png"
+    second_map = second_dir / "custom.png"
+    imports = iter([str(first_map), str(second_map), str(first_map)])
+    monkeypatch.setattr(control_view.filedialog, "askopenfilename", lambda **kwargs: next(imports))
+    try:
+        view = ControlView(
+            lambda: None, lambda: None, lambda enabled: None, lambda: None,
+            palettes={"Spectrum": spectrum}, current_palette=spectrum,
+            on_palette_change=calls.append,
+        )
+    except TclError as exc:
+        if "display" in str(exc):
+            pytest.skip(f"no display available for ControlView: {exc}")
+        raise
+    try:
+        view.show()
+        view._root.update()
+        view._import_button.invoke()
+        assert view._palette.get() == "Custom: custom.png"
+        view._import_button.invoke()
+        assert view._palette.get() == "Custom: custom.png (2)"
+        assert tuple(view._palette_picker["values"]) == (
+            "Spectrum", "Custom: custom.png", "Custom: custom.png (2)"
+        )
+
+        view._palette.set("Custom: custom.png")
+        view._palette_picker.event_generate("<<ComboboxSelected>>")
+        view._palette.set("Custom: custom.png (2)")
+        view._palette_picker.event_generate("<<ComboboxSelected>>")
+        view._import_button.invoke()
+        assert view._palette.get() == "Custom: custom.png"
+        assert tuple(view._palette_picker["values"]) == (
+            "Spectrum", "Custom: custom.png", "Custom: custom.png (2)"
+        )
+        assert calls == [first_map, second_map, first_map, second_map, first_map]
+    finally:
+        view.close()
+
+
 def test_remembered_controls_drag_and_apply_audio_tuning(monkeypatch):
-    placed, tuning, preview = [], [], []
+    placed, tuning = [], []
     prefs = AppPreferences(
         smoothing=False, overlay_enabled=True, layout=OverlayLayout(edge="bottom", size=30),
         audio=AudioTuning(-54, (13, 15, 17), 120, 80, 60),
@@ -154,7 +200,7 @@ def test_remembered_controls_drag_and_apply_audio_tuning(monkeypatch):
         view = ControlView(
             lambda: None, lambda: None, lambda enabled: None, lambda: None,
             on_smoothing_toggle=lambda enabled: None, on_layout_change=placed.append,
-            on_preview_toggle=preview.append, on_audio_change=tuning.append, preferences=prefs,
+            on_audio_change=tuning.append, preferences=prefs,
         )
     except TclError as exc:
         if "display" in str(exc):
@@ -166,8 +212,6 @@ def test_remembered_controls_drag_and_apply_audio_tuning(monkeypatch):
         assert view._overlay_enabled.get() and not view._smoothing.get()
         assert view._edge.get() == "Bottom" and view._thickness.get() == "30"
         assert view._floor.get() == -54 and view._low_band.get() == "120"
-        view._preview_button.invoke()
-        assert preview == [True]
 
         canvas = view._placement
         left, top, scale = canvas._viewport()
@@ -193,6 +237,47 @@ def test_remembered_controls_drag_and_apply_audio_tuning(monkeypatch):
             return view._meter_text.get() == "-36 dB"
 
         assert _wait_until(meter_updated)
+    finally:
+        view.close()
+
+
+def test_noise_floor_slider_updates_meter_marker_live():
+    tuning = []
+    prefs = AppPreferences(audio=AudioTuning(floor_db=-60))
+    try:
+        view = ControlView(
+            lambda: None, lambda: None, lambda enabled: None, lambda: None,
+            on_audio_change=tuning.append, preferences=prefs,
+        )
+    except TclError as exc:
+        if "display" in str(exc):
+            pytest.skip(f"no display available for ControlView: {exc}")
+        raise
+    try:
+        view.show()
+        view._root.update()
+
+        def marker_x() -> float:
+            lines = [item for item in view._meter.find_all() if view._meter.type(item) == "line"]
+            assert len(lines) == 1
+            return view._meter.coords(lines[0])[0]
+
+        width = view._meter.winfo_width()
+        assert marker_x() == pytest.approx(max(1, width * (-60 - MIN_FLOOR_DB) / -MIN_FLOOR_DB))
+
+        view.set_input_level(-45.0)
+        assert _wait_until(lambda: (view._root.update(), view._meter_text.get() == "-45 dB")[1])
+
+        view._floor_scale.set(-35)
+        assert tuning == []
+        assert view._floor_text.get() == "-35 dB"
+        assert marker_x() == pytest.approx(max(1, width * (-35 - MIN_FLOOR_DB) / -MIN_FLOOR_DB))
+        assert view._meter_text.get() == "-45 dB · below floor"
+
+        view._floor_scale.set(-80)
+        assert view._floor_text.get() == "-80 dB"
+        assert marker_x() == pytest.approx(max(1, width * (-80 - MIN_FLOOR_DB) / -MIN_FLOOR_DB))
+        assert view._meter_text.get() == "-45 dB"
     finally:
         view.close()
 
@@ -237,6 +322,44 @@ def test_gui_applies_custom_timings_and_polygon_dimensions():
         assert layouts == [OverlayLayout("triangle", width=125, height=95, rotation=-42)]
         canvas = view._placement
         assert canvas.type(canvas.find_all()[-1]) == "polygon"
+    finally:
+        view.close()
+
+
+def test_gui_forces_opacity_to_70_when_overlay_covers_over_70_percent():
+    layouts = []
+    try:
+        view = ControlView(
+            lambda: None, lambda: None, lambda enabled: None, lambda: None,
+            on_layout_change=layouts.append,
+        )
+    except TclError as exc:
+        if "display" in str(exc):
+            pytest.skip(f"no display available for ControlView: {exc}")
+        raise
+    try:
+        view.show()
+        view._root.update()
+        screen_height = view._placement._screen_height
+        view._thickness.set(str(screen_height))
+        view._opacity.set("100")
+        view._layout_button.invoke()
+        assert layouts[-1].opacity == 70
+        assert view._opacity.get() == "70"
+        assert "70%" in view._settings_error.get()
+
+        view._opacity.set("50")
+        view._layout_button.invoke()
+        assert layouts[-1].opacity == 50
+        assert view._opacity.get() == "50"
+        assert view._settings_error.get() == ""
+
+        view._thickness.set("40")
+        view._opacity.set("100")
+        view._layout_button.invoke()
+        assert layouts[-1].opacity == 100
+        assert view._opacity.get() == "100"
+        assert view._settings_error.get() == ""
     finally:
         view.close()
 
@@ -383,6 +506,51 @@ def test_oversized_rotated_shapes_fit_and_share_window_local_vertices(shape, cor
     assert x >= 0 and y >= 0 and x + width <= 180 and y + height <= 100
     assert len(geometry.polygon) == corners
     assert all(0 <= px <= width + 1e-9 and 0 <= py <= height + 1e-9 for px, py in geometry.polygon)
+
+
+def test_large_overlay_caps_opacity_at_70_percent_by_screen_coverage():
+    assert OverlayLayout("bar", "top", size=700, opacity=100).effective_opacity(1000, 1000) == 100
+    assert OverlayLayout("bar", "top", size=701, opacity=100).effective_opacity(1000, 1000) == 70
+    assert OverlayLayout("bar", "top", size=850, opacity=50).effective_opacity(1000, 1000) == 50
+    assert OverlayLayout("rectangle", width=800, height=900, opacity=95).effective_opacity(1000, 1000) == 70
+    assert OverlayLayout("rectangle", width=1000, height=700, rotation=90, opacity=100).effective_opacity(1000, 1000) == 100
+    assert OverlayLayout("circle", size=500, opacity=100).effective_opacity(1000, 1000) == 70
+    assert OverlayLayout("circle", size=470, opacity=100).effective_opacity(1000, 1000) == 100
+    assert OverlayLayout("hexagon", width=1000, height=1000, opacity=100).effective_opacity(1000, 1000) == 70
+    assert OverlayLayout("triangle", width=1000, height=1000, opacity=100).effective_opacity(1000, 1000) == 100
+    assert OverlayLayout("diamond", width=1000, height=1000, opacity=100).effective_opacity(1000, 1000) == 100
+
+
+def test_overlay_view_apply_layout_enforces_70_percent_opacity_cap(monkeypatch):
+    from lightmap.overlay_view import OverlayView
+
+    applied = []
+
+    class FakeRoot:
+        def winfo_screenwidth(self):
+            return 1000
+
+        def winfo_screenheight(self):
+            return 1000
+
+        def geometry(self, spec):
+            pass
+
+        def attributes(self, name, value):
+            applied.append((name, value))
+
+        def update_idletasks(self):
+            pass
+
+        def winfo_id(self):
+            return 123
+
+    monkeypatch.setattr(
+        OverlayView, "_configure_windows",
+        staticmethod(lambda hwnd, geometry, layout: applied.append(("win32", layout.opacity))),
+    )
+    OverlayView._apply_layout(FakeRoot(), OverlayLayout("bar", "top", size=800, opacity=100))
+    assert applied == [("win32", 70)] if sys.platform == "win32" else [("-alpha", 0.7)]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="native overlay regions require Windows")

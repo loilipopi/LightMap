@@ -9,7 +9,7 @@ from .audio_capture import CHUNK_SIZE, AudioCapture
 from .audio_analyser import FrequencyAnalyser
 from .colour_mapper import DEFAULT_MAX_MAGNITUDE, ColourMapImage, ColourMapper
 from .control_view import ControlView
-from .overlay_layout import PREVIEW_COLOUR, OverlayLayout
+from .overlay_layout import OverlayLayout
 from .overlay_view import OverlayView
 from .preferences import AudioTuning, SmoothingTimes
 
@@ -57,7 +57,6 @@ class AppController:
         self._smoothed: tuple[float, float, float] | None = None
         self._quiet_fade_at: float | None = None
         self._overlay_layout: OverlayLayout | None = None
-        self._preview_enabled = False
         self._controls: ControlView | None = None
         self._overlay: OverlayView | None = None
         self._closed = False
@@ -362,7 +361,7 @@ class AppController:
 
     def _publish_colour(self, colour: RGB) -> None:
         self._model.output_colour = colour
-        if self._overlay is not None and not self._preview_enabled:
+        if self._overlay is not None:
             self._overlay.set_colour(colour)
 
     def on_error(self, message: str) -> None:
@@ -387,20 +386,11 @@ class AppController:
             self._model.overlay_enabled = enabled
             self._sync_overlay()
 
-    def set_overlay_preview(self, enabled: bool) -> None:
-        """Temporarily show a sample colour independent of capture and visibility."""
-        with self._state:
-            if self._closed:
-                return
-            self._preview_enabled = enabled
-            self._sync_overlay()
-
     def _sync_overlay(self) -> None:
         if self._overlay is None:
             return
-        colour = PREVIEW_COLOUR if self._preview_enabled else self._model.output_colour
-        self._overlay.set_colour(colour)
-        if self._preview_enabled or self._model.overlay_enabled:
+        self._overlay.set_colour(self._model.output_colour)
+        if self._model.overlay_enabled:
             self._overlay.show()
         else:
             self._overlay.hide()

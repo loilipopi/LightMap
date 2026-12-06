@@ -14,7 +14,6 @@ from PIL import Image
 from lightmap import app_controller
 from lightmap.audio_analyser import FrequencyAnalyser
 from lightmap.colour_mapper import ColourMapper
-from lightmap.overlay_layout import PREVIEW_COLOUR
 from lightmap.preferences import AudioTuning, SmoothingTimes
 
 SPECTRUM_1 = [(100.0, 1.0)]                    # -> colour (1, 0, 0)
@@ -48,20 +47,6 @@ def test_meter_reads_raw_peak_and_idle_uses_quiet_colour(parts, monkeypatch):
     assert parts.controls.input_levels[-1] is None
     assert parts.overlay.colour == quiet
     assert parts.model.capture_status == "active"
-
-
-def test_preview_restores_live_colour_and_remembered_visibility(parts):
-    parts.controller.set_overlay_preview(True)
-    assert parts.overlay.visible and parts.overlay.colour == PREVIEW_COLOUR
-    assert not parts.model.overlay_enabled
-    parts.controller.start()
-    parts.analyser.script = [[SPECTRUM_2]]
-    parts.capture.on_samples(SAMPLES, RATE)
-    assert parts.overlay.colour == PREVIEW_COLOUR and parts.model.output_colour == (2, 0, 0)
-    parts.controller.set_overlay_preview(False)
-    assert not parts.overlay.visible
-    parts.controller.set_overlay_enabled(True)
-    assert parts.overlay.visible and parts.overlay.colour == (2, 0, 0)
 
 
 def test_smoothing_blends_successive_updates_and_can_be_disabled(parts, monkeypatch):

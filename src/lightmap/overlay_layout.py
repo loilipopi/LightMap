@@ -1,8 +1,10 @@
 from dataclasses import dataclass, replace
-from math import ceil, cos, radians, sin
+from math import ceil, cos, pi, radians, sin
 
 EDGES = ("top", "bottom", "left", "right")
 PREVIEW_COLOUR = (114, 204, 228)
+MAX_LARGE_OVERLAY_COVERAGE = 0.70
+MAX_LARGE_OVERLAY_OPACITY = 70
 POLYGONS = {
     "rectangle": ((-.5, -.5), (.5, -.5), (.5, .5), (-.5, .5)),
     "triangle": ((0, -.5), (.5, .5), (-.5, .5)),
@@ -87,6 +89,36 @@ class OverlayLayout:
         left = round((screen_width - width) * self.x_percent / 100)
         top = round((screen_height - height) * self.y_percent / 100)
         return OverlayGeometry((width, height, left, top), outline)
+
+    def coverage(self, screen_width: int, screen_height: int) -> float:
+        """Return the fraction of the primary display area covered by this overlay."""
+        screen_area = screen_width * screen_height
+        if screen_area <= 0:
+            return 0.0
+        geometry = self.geometry(screen_width, screen_height)
+        width, height, _, _ = geometry.bounds
+        if self.shape == "circle":
+            area = (pi / 4.0) * width * height
+        elif geometry.polygon:
+            polygon = geometry.polygon
+            area = 0.5 * abs(sum(
+                x0 * y1 - x1 * y0
+                for (x0, y0), (x1, y1) in zip(polygon, (*polygon[1:], polygon[0]))
+            ))
+        else:
+            area = float(width * height)
+        return area / screen_area
+
+    def effective_opacity(self, screen_width: int, screen_height: int) -> int:
+        """Cap opacity at 70% when the overlay covers more than 70% of the screen."""
+        if self.coverage(screen_width, screen_height) > MAX_LARGE_OVERLAY_COVERAGE + 1e-9:
+            return min(self.opacity, MAX_LARGE_OVERLAY_OPACITY)
+        return self.opacity
+
+    def with_effective_opacity(self, screen_width: int, screen_height: int) -> "OverlayLayout":
+        """Return this layout with opacity capped if it covers more than 70% of the screen."""
+        opacity = self.effective_opacity(screen_width, screen_height)
+        return self if opacity == self.opacity else replace(self, opacity=opacity)
 
     def placed_at(
         self, width: int, height: int, x: float, y: float,
