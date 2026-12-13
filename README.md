@@ -11,7 +11,6 @@
   <a href="#installation"><img alt="Installation" src="https://img.shields.io/badge/Installation-397A66?style=for-the-badge" /></a>
   <a href="#usage"><img alt="Usage" src="https://img.shields.io/badge/Usage-316CBB?style=for-the-badge" /></a>
   <a href="#testing"><img alt="Testing" src="https://img.shields.io/badge/Testing-496A91?style=for-the-badge" /></a>
-
   <a href="#contributors"><img alt="Contributions" src="https://img.shields.io/badge/Contributions-A15D87?style=for-the-badge" /></a>
   <a href="#license"><img alt="Licenses" src="https://img.shields.io/badge/Licenses-C18A36?style=for-the-badge" /></a>
 </p>
