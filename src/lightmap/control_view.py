@@ -17,6 +17,33 @@ from .preferences import (
 POLL_MS = 20
 
 
+def _style_controls(root: tk.Tk) -> None:
+    """Keep the control panel theme local to its Tk interpreter."""
+    style = ttk.Style(root)
+    style.theme_use("clam")
+    surface, ink, accent = "#f5f8fb", "#20334a", "#006d77"
+    root.configure(background=surface)
+    style.configure(".", background=surface, foreground=ink, font=("Segoe UI", 9),
+                    bordercolor="#cbd7e3", lightcolor=surface, darkcolor=surface,
+                    fieldbackground="white", selectbackground=accent, selectforeground="white")
+    style.configure("TLabelframe", relief="solid", borderwidth=1)
+    style.configure("TLabelframe.Label", foreground=accent, font=("Segoe UI", 10, "bold"))
+    style.configure("Value.TLabel", foreground=accent, font=("Segoe UI", 9, "bold"))
+    style.configure("Error.TLabel", foreground="#a3293a")
+    style.configure("TButton", background="#e3edf4", padding=(8, 4), relief="flat",
+                    font=("Segoe UI", 9, "bold"))
+    style.map("TButton", background=[("disabled", "#edf1f5"), ("pressed", "#bed6e4"),
+                                     ("active", "#d2e4ef")],
+              foreground=[("disabled", "#788593")])
+    style.configure("Start.TButton", background=accent, foreground="white", bordercolor=accent)
+    style.map("Start.TButton", background=[("disabled", "#e1e8ee"), ("pressed", "#004851"),
+                                           ("active", "#005b65")],
+              foreground=[("disabled", "#657585")])
+    style.map("TCheckbutton", background=[("active", "#e3edf4")])
+    style.configure("TScale", troughcolor="#d1e0eb", background=accent)
+    style.map("TCombobox", fieldbackground=[("readonly", "white")])
+
+
 class ControlView:
     """Show playback controls on the GUI thread and accept worker updates."""
 
@@ -47,6 +74,7 @@ class ControlView:
         prefs = preferences or AppPreferences()
         self._root = tk.Tk()
         self._root.withdraw()
+        _style_controls(self._root)
         self._root.title("LightMap")
         self._root.resizable(True, False)
         self._root.columnconfigure(0, weight=1)
@@ -61,9 +89,9 @@ class ControlView:
         panel.columnconfigure((0, 1), weight=1)
         self._status = tk.StringVar(master=self._root, value="Stopped")
         ttk.Label(panel, text="Playback capture").grid(row=0, column=0, sticky="w")
-        ttk.Label(panel, textvariable=self._status).grid(row=0, column=1, sticky="e")
+        ttk.Label(panel, textvariable=self._status, style="Value.TLabel").grid(row=0, column=1, sticky="e")
 
-        self._start_button = ttk.Button(panel, text="Start", command=on_start)
+        self._start_button = ttk.Button(panel, text="Start", style="Start.TButton", command=on_start)
         self._start_button.grid(row=1, column=0, sticky="ew", pady=12, padx=(0, 6))
         self._stop_button = ttk.Button(panel, text="Stop", command=on_stop)
         self._stop_button.grid(row=1, column=1, sticky="ew", pady=12, padx=(6, 0))
@@ -85,7 +113,7 @@ class ControlView:
         self._overlay_button.grid(row=2, column=0, columnspan=2, sticky="w")
 
         self._error = tk.StringVar(master=self._root)
-        self._error_label = ttk.Label(panel, textvariable=self._error, wraplength=280)
+        self._error_label = ttk.Label(panel, textvariable=self._error, style="Error.TLabel", wraplength=280)
         self._error_label.grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
         self._error_label.grid_remove()
         self._settings_error = tk.StringVar(master=self._root)
@@ -104,7 +132,7 @@ class ControlView:
                 self._build_audio_controls(sidebar, prefs.audio, on_audio_change)
             if on_smoothing_toggle is not None or on_smoothing_times_change is not None:
                 self._build_smoothing_controls(sidebar, prefs, on_smoothing_toggle, on_smoothing_times_change)
-        settings_label = ttk.Label(content, textvariable=self._settings_error, wraplength=500)
+        settings_label = ttk.Label(content, textvariable=self._settings_error, style="Error.TLabel", wraplength=500)
         settings_label.grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 0))
         self._poll_job = self._root.after(POLL_MS, self._apply_updates)
 
@@ -363,7 +391,7 @@ class ControlView:
         self._applied_tuning = tuning
         self._meter_text = tk.StringVar(master=self._root, value="No signal")
         ttk.Label(panel, text="Input peak").grid(row=0, column=0, sticky="w")
-        ttk.Label(panel, textvariable=self._meter_text).grid(row=0, column=1, sticky="e")
+        ttk.Label(panel, textvariable=self._meter_text, style="Value.TLabel").grid(row=0, column=1, sticky="e")
         self._meter = tk.Canvas(panel, width=220, height=14, highlightthickness=0)
         self._meter.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(4, 10))
         self._meter.bind("<Configure>", lambda event: self._draw_meter())
@@ -435,10 +463,10 @@ class ControlView:
         width, height = self._meter.winfo_width(), self._meter.winfo_height()
         level, floor = self._meter_level, self._applied_tuning.floor_db
         self._meter.delete("all")
-        self._meter.create_rectangle(0, 0, width, height, fill="#202832", outline="")
+        self._meter.create_rectangle(0, 0, width, height, fill="#152d43", outline="")
         if level is not None:
             fill = width * min(max((level - MIN_FLOOR_DB) / -MIN_FLOOR_DB, 0), 1)
-            self._meter.create_rectangle(0, 0, fill, height, fill="#72cce4", outline="")
+            self._meter.create_rectangle(0, 0, fill, height, fill="#48d6ca", outline="")
         marker = width * (floor - MIN_FLOOR_DB) / -MIN_FLOOR_DB
         self._meter.create_line(max(1, marker), 0, max(1, marker), height, fill="#ffbc6c", width=2)
         self._meter_text.set(

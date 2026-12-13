@@ -12,7 +12,7 @@ class PlacementPreview(tk.Canvas):
         read_layout: Callable[[], OverlayLayout | None],
         on_place: Callable[[OverlayLayout], None],
     ) -> None:
-        super().__init__(parent, width=248, height=126, highlightthickness=0, cursor="hand2")
+        super().__init__(parent, width=248, height=126, background="#e3edf4", highlightthickness=0, cursor="hand2")
         self._command: Callable[[OverlayLayout], None] | None = on_place
         self._read_layout: Callable[[], OverlayLayout | None] | None = read_layout
         self._layout = layout
@@ -50,7 +50,7 @@ class PlacementPreview(tk.Canvas):
         self.delete("all")
         self.create_rectangle(
             left, top, left + self._screen_width * scale, top + self._screen_height * scale,
-            fill="#202832", outline="",
+            fill="#152d43", outline="",
         )
         geometry = layout.geometry(self._screen_width, self._screen_height)
         width, height, x, y = geometry.bounds
