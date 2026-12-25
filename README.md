@@ -72,11 +72,11 @@ The [test workflow](.github/workflows/tests.yml) runs on Linux with a virtual di
 
 | Contributor | Project role |
 |---|---|
-| [Joe Meritt](https://github.com/loilipopi) | Project manager and frequency analyser |
-| [Robert Hoang](https://github.com/RobertHob1234) | Designer, audio capture, and the control view |
-| [Lucas Lu](https://github.com/l-lu2007) | Developer and overlay view |
-| [Kevin Wu](https://github.com/isnxnet) | Developer, application model, and controller |
-| [Taj Sangra](https://github.com/tajsangra) | Developer and colour mapper |
+| [Joe Meritt](https://github.com/loilipopi) | Project manager |
+| [Robert Hoang](https://github.com/RobertHob1234) | Designer |
+| [Kevin Wu](https://github.com/isnxnet) | Lead Developer |
+| [Lucas Lu](https://github.com/l-lu2007) | Developer  |
+| [Taj Sangra](https://github.com/tajsangra) | Developer  |
 
 ## License
 
